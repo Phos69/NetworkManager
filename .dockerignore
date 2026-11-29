@@ -1,0 +1,7 @@
+**
+!requirements-web.txt
+!LICENSE
+!src/
+!src/network_manager/
+!src/network_manager/**
+**/__pycache__/

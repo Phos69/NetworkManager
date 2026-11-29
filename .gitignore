@@ -1,0 +1,37 @@
+# Virtual envs
+.venv/
+.venv-web/
+venv/
+env/
+
+# Build / packaging
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Bytecode / caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# IDE / editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Project-local
+# HAR captures from the router web UI - may leak local IPs, MACs,
+# hostnames or auth tokens; keep them out of git.
+*.har
+
+# Debug dumps written by the client when parsing fails.
+debug/

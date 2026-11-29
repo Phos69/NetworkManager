@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="nm-token" content="{{ csrf }}"><title>Network Manager</title>
+<link rel="stylesheet" href="static/style.css"><script src="static/app.js" defer></script><script src="static/inventory.js" defer></script></head>
+<body><aside><div class="brand"><b aria-hidden="true">⌘</b><span>Network<br>Manager<small class="app-version">v{{ version }}</small></span></div>
+<section class="operation-panel" aria-labelledby="operation-title"><h2 id="operation-title">Operazioni</h2><div id="operation-status" aria-live="polite"><p>Nessuna operazione in corso</p></div></section>
+<nav aria-label="Sezioni"><button data-view="inventory"><span aria-hidden="true">◇</span> Mappa di rete</button><button data-view="profiles"><span aria-hidden="true">▤</span> Apparati</button>
+<button data-view="dhcp"><span aria-hidden="true">↔</span> DHCP</button><button data-view="migration"><span aria-hidden="true">⇄</span> Migrazione</button><button data-view="settings"><span aria-hidden="true">⚙</span> Impostazioni</button></nav><div id="runtime"></div></aside>
+<main><header class="page-header"><div><div class="eyebrow">Inventario LAN</div><h1 id="heading">Mappa di rete</h1></div></header>
+<p id="notice" role="status" hidden></p>
+<section id="inventory">
+<div class="topology-layout"><section class="panel topology-panel" aria-labelledby="topology-title"><div class="panel-head"><div><h2 id="topology-title">Topologia</h2><div class="legend"><span><i></i> Cablato</span><span><i class="wifi"></i> Wi-Fi</span></div></div><div class="actions"><button id="refresh-all">↻ Aggiorna rete</button><button id="add-device" class="primary">＋ Aggiungi apparato</button></div></div><div id="map"></div></section><aside class="panel inspector" id="inspector" aria-label="Dettagli della topologia"></aside></div>
+<section class="panel client-panel" aria-labelledby="client-title"><div class="panel-head"><div><h2 id="client-title">Client</h2><small id="client-count"></small></div><div class="actions"><small id="ha-status" role="status"></small><button id="sync">Sincronizza Home Assistant</button></div></div>
+<div class="filters"><label>Cerca<input id="search" type="search" placeholder="Nome, IP o MAC"></label><label>Apparato<select id="filter-apparatus"></select></label><label>Presenza<select id="filter-presence"></select></label><label>Categoria<select id="filter-category"></select></label></div>
+<div id="selection-tools" class="selection-tools" hidden><span id="selected-count"></span><label>Categoria<select id="bulk-category"></select></label><button id="save-clients" class="primary">Salva selezione</button></div><div id="clients-table"></div></section>
+</section>
+<section id="profiles" hidden><div class="tools"><button id="add-profile" class="primary">＋ Aggiungi apparato</button><button id="edit-host">Collegamento host</button><button id="desktop-import" hidden>Importa profili dal desktop</button></div><div id="profile-list"></div><h2>Client per categoria</h2><div id="category-client-lists"></div></section>
+<dialog id="profile-editor" aria-labelledby="profile-title"><div class="dialog-heading"><div><small id="profile-step"></small><h2 id="profile-title">Configura apparato</h2></div><button id="profile-close" type="button" aria-label="Chiudi">×</button></div>
+<form id="profile-form"><input name="id" type="hidden"><fieldset id="profile-topology"><legend>Apparato e collegamento</legend><div class="grid">
+<label>Ruolo<select name="role" aria-label="Ruolo" required></select></label><label>Driver<select name="vendor" aria-label="Driver" required></select></label><label>Nome<input name="label" required placeholder="Gateway di casa"></label>
+<label id="upstream-field">Apparato a monte<select name="parent" aria-label="Apparato a monte"></select></label><label id="medium-field">Tipo di collegamento<select name="medium" aria-label="Tipo di collegamento"><option value="wired">Cablato</option><option value="wifi">Wi-Fi</option></select></label><label id="parent-port-field" hidden>Porta sull’apparato a monte<input name="parent_port" maxlength="64" list="parent-port-options"><datalist id="parent-port-options"></datalist></label><label id="child-port-field" hidden>Porta su questo apparato<input name="child_port" maxlength="64" list="child-port-options"><datalist id="child-port-options"></datalist></label><label class="profile-check"><input type="checkbox" name="wifi"> Offre Wi-Fi ai client</label></div></fieldset>
+<fieldset id="profile-access" hidden><legend>Indirizzo e credenziali</legend><div class="grid">
+<label>IPv4 di gestione<input name="host" required placeholder="192.168.1.1" inputmode="decimal"></label><label>Protocollo<select name="scheme"><option>https</option><option>http</option></select></label>
+<label>URL di amministrazione (facoltativo)<input name="admin_url" type="url" placeholder="http://192.168.1.9:8123/"></label>
+<label data-router><span id="router-username-label">Utente router</span><input name="username" value="admin"></label><label data-router>Password router<input type="password" name="password" autocomplete="new-password"></label></div>
+<label id="snmp-option" class="profile-check"><input type="checkbox" name="snmp"> Usa anche SNMPv3 per porte e tabella MAC</label>
+<details id="snmp-details" hidden><summary>Credenziali SNMPv3</summary><div class="grid"><label>Utente SNMP<input name="snmp_user"></label><label>Autenticazione SHA-256<input type="password" name="auth_key" autocomplete="new-password"></label><label>Cifratura AES-128<input type="password" name="priv_key" autocomplete="new-password"></label></div></details>
+<label id="remember-option" class="profile-check" hidden><input type="checkbox" name="remember_credentials"> Ricorda le credenziali dopo il riavvio</label>
+<p id="credential-note">Le credenziali restano in memoria fino all’arresto del servizio.</p></fieldset>
+<p id="profile-feedback" role="status" hidden></p><footer><button id="profile-back" type="button" hidden>Indietro</button><button id="profile-test" type="button" hidden>Prova in sola lettura</button><button id="profile-next" type="button" class="primary">Continua</button><button id="profile-save" class="primary" hidden>Salva e raccogli</button></footer></form><div id="profile-progress" hidden></div></dialog>
+<dialog id="topology-editor" aria-labelledby="topology-editor-title"><div class="dialog-heading"><h2 id="topology-editor-title"></h2><button id="topology-close" type="button" aria-label="Chiudi">×</button></div><div id="topology-form"></div></dialog>
+<dialog id="device-settings-editor" aria-labelledby="device-settings-title"><div class="dialog-heading"><h2 id="device-settings-title"></h2><button id="device-settings-close" type="button" aria-label="Chiudi">×</button></div><p id="device-settings-target"></p><form id="device-settings-form"></form></dialog>
+<dialog id="client-editor" aria-labelledby="client-editor-title"><div class="dialog-heading"><h2 id="client-editor-title"></h2><button id="client-close" type="button" aria-label="Chiudi">×</button></div><div id="client-detail"></div></dialog>
+<dialog id="icon-picker" aria-labelledby="icon-picker-title"><div class="dialog-heading"><h2 id="icon-picker-title">Scegli icona MDI</h2><button id="icon-picker-close" type="button" aria-label="Chiudi selezione icona">×</button></div><label>Cerca icona MDI<input id="icon-search" type="search" autocomplete="off" placeholder="monitor, cellphone, television…"></label><div class="actions icon-picker-tools"><button id="icon-default" type="button">Usa icona della categoria</button><span id="icon-count" role="status"></span></div><div id="icon-results" class="icon-results"></div><button id="icon-more" type="button" hidden>Altre icone</button><p id="icon-feedback" role="alert" hidden></p></dialog>
+<section id="dhcp" hidden><label>Server DHCP<select id="dhcp-host"></select></label><div id="dhcp-detail"><div id="dhcp-summary"></div>
+<section id="dhcp-reserved" hidden><h2>Indirizzi degli apparati e prenotazioni DHCP</h2><div id="dhcp-rules"></div></section></div>
+<section id="dhcp-unreserved" hidden><h2>Client senza prenotazione DHCP</h2>
+<form id="bulk-reserve-form"><div id="dhcp-candidates"></div><div class="actions"><span id="bulk-reserve-count" role="status"></span><button class="primary" id="bulk-reserve-preview">Anteprima prenotazioni</button></div></form></section>
+<form id="reserve-form"><h2>Prenotazione IPv4</h2><div class="grid"><label>MAC del client<input required name="mac"></label><label>IPv4 riservato<input required name="ip"></label></div><button class="primary">Anteprima prenotazione</button></form>
+<form id="settings-form"><h2>Configurazione DHCP</h2><div class="grid"><label>Inizio pool<input required name="start_ip"></label><label>Fine pool<input required name="end_ip"></label><label>Durata lease (secondi)<input required type="number" min="1" name="lease_time"></label></div><button>Anteprima configurazione</button></form></section>
+<section id="settings" hidden>
+<div class="panel settings-panel">
+  <h2>Pianificazione automatica</h2>
+  <form id="schedule-form">
+    <label>Fuso orario<input name="timezone" required maxlength="80" placeholder="Europe/Rome"></label>
+    <div class="schedule-fields">
+      <fieldset><legend>Ping</legend>
+        <label class="profile-check"><input name="ping_enabled" type="checkbox"> Esegui ping automatici</label>
+        <div class="grid">
+          <label>Secondi tra due ping<input name="ping_interval_seconds" required type="number" min="2" max="3600"></label>
+          <label>Inizio fascia ping<input name="ping_start" type="time" required></label>
+          <label>Fine fascia ping<input name="ping_end" type="time" required></label>
+        </div>
+      </fieldset>
+      <fieldset><legend>Lettura client</legend>
+        <label class="profile-check"><input name="clients_enabled" type="checkbox"> Leggi client e lease automaticamente</label>
+        <div class="grid">
+          <label>Minuti tra le letture client<input name="clients_interval_minutes" required type="number" min="1" max="1440"></label>
+          <label>Inizio fascia letture client<input name="clients_start" type="time" required></label>
+          <label>Fine fascia letture client<input name="clients_end" type="time" required></label>
+          <label>Minuti tra le verifiche dei lease scaduti<input name="lease_retry_minutes" required type="number" min="1" max="60"></label>
+        </div>
+      </fieldset>
+      <fieldset><legend>Lettura completa degli apparati</legend>
+        <label class="profile-check"><input name="full_enabled" type="checkbox"> Esegui letture complete</label>
+        <div class="grid">
+          <label>Ore tra le letture complete<input name="full_interval_hours" required type="number" min="1" max="720"></label>
+          <label>Orario giornaliero facoltativo<input name="full_at" type="time" aria-describedby="full-schedule-help"></label>
+        </div>
+        <p id="full-schedule-help"><small>Con un orario la lettura parte una volta al giorno, alla prima occasione dopo quell’ora. Lascia il campo vuoto per usare l’intervallo in ore.</small></p>
+      </fieldset>
+      <fieldset><legend>Home Assistant</legend>
+        <label class="profile-check"><input name="ha_enabled" type="checkbox"> Sincronizza automaticamente</label>
+        <label>Minuti tra le sincronizzazioni<input name="ha_interval_minutes" required type="number" min="1" max="1440"></label>
+      </fieldset>
+    </div>
+    <p><small>Due orari uguali indicano l’intera giornata. Una fascia può proseguire oltre la mezzanotte. Il ping avanza di un indirizzo per intervallo.</small></p>
+    <button class="primary">Salva pianificazione</button>
+  </form>
+</div>
+<div class="panel settings-panel"><h2>Ambiente e integrazioni</h2><dl id="runtime-settings" class="runtime-settings"></dl></div>
+<div class="panel settings-panel"><h2>Funzionalità degli apparati</h2><div id="apparatus-capabilities"></div></div>
+</section>
+<section id="migration" hidden><label>Apparato di destinazione o sorgente<select id="migration-host"></select></label><div class="columns"><article><h2>Esporta profilo</h2><p>Salva pool e prenotazioni DHCP.</p><button id="export">Esporta DHCP</button></article>
+<form id="import-form"><h2>Importa profilo</h2><label>File JSON<input type="file" accept=".json,application/json" required name="file"></label><p>Il profilo DHCP trasferisce intervallo, durata e prenotazioni attive.</p><button>Esamina profilo</button></form></div><h2>Snapshot delle configurazioni</h2><div id="history"></div><h2>Copie prima delle modifiche</h2><div id="backups"></div></section>
+<dialog id="review"><h2>Conferma modifica</h2><p id="destination"></p><div id="diff"></div><footer><button id="cancel">Chiudi</button><button class="primary" id="apply">Applica e verifica</button></footer></dialog>
+</main></body></html>

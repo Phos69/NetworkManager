@@ -1,0 +1,123 @@
+name: Release Network Manager
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: network-manager-release
+  cancel-in-progress: false
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build and test dependencies
+        run: python -m pip install -e ".[web,dev]" playwright pyinstaller
+      - name: Test both browser modes
+        shell: pwsh
+        run: |
+          $env:NM_TEST_BROWSER = "$env:ProgramFiles/Google/Chrome/Application/chrome.exe"
+          if (-not (Test-Path $env:NM_TEST_BROWSER)) { throw "Chrome mancante" }
+          python -m pytest -q
+      - name: Build installer from tagged source
+        shell: pwsh
+        run: |
+          $version = python tools/catalog.py --tag $env:GITHUB_REF_NAME
+          if ($LASTEXITCODE -or ((python -c "import importlib.metadata as m; print(m.version('network-manager'))") -ne $version)) { throw "Versione non coerente" }
+          ./tools/build-web-windows.ps1 -Tag $env:GITHUB_REF_NAME
+          ./tools/test-windows-install.ps1 -Setup (Resolve-Path "dist/NetworkManager-$version-Windows-x64-Setup.exe")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/*-Windows-x64-Setup.exe
+          if-no-files-found: error
+  linux:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and exercise image on native hardware
+        run: |
+          python3 tools/catalog.py --tag "$GITHUB_REF_NAME"
+          docker build -t nm-test .
+          docker run --rm nm-test python -m network_manager.web --check-package
+          docker run -d --name nm-ingress -p 127.0.0.1:18099:8099 nm-test
+          for n in $(seq 1 40); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18099/ || true)
+            if [ "$status" = 403 ]; then break; fi
+            sleep 1
+          done
+          test "$status" = 403
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Stage tested image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          ref="ghcr.io/phos69/networkmanager:build-$GITHUB_SHA-$ARCH"
+          docker tag nm-test "$ref"
+          docker push "$ref"
+  publish:
+    needs: [windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      IMAGE: ghcr.io/phos69/networkmanager
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: dist
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish versioned multi-architecture image
+        run: |
+          version=$(python3 tools/catalog.py --tag "$GITHUB_REF_NAME")
+          docker buildx imagetools create -t "$IMAGE:$version" "$IMAGE:build-$GITHUB_SHA-amd64" "$IMAGE:build-$GITHUB_SHA-arm64"
+          docker logout ghcr.io
+          for arch in amd64 arm64; do docker pull --platform "linux/$arch" "$IMAGE:$version"; done
+      - name: Publish installer, checksum and notes
+        working-directory: dist
+        run: |
+          sha256sum *-Setup.exe > SHA256SUMS
+          if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Network Manager ${GITHUB_REF_NAME#v}" --notes-file ../CHANGELOG.md
+          fi
+          gh release upload "$GITHUB_REF_NAME" *-Setup.exe SHA256SUMS --clobber
+          gh release edit "$GITHUB_REF_NAME" --draft=false
+      - name: Publish catalog after anonymous pulls
+        run: |
+          python3 tools/catalog.py --tag "$GITHUB_REF_NAME" --output "$RUNNER_TEMP/catalog"
+          git fetch origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          git switch -C main origin/main
+          mkdir -p network_manager
+          cp "$RUNNER_TEMP/catalog/"* network_manager/
+          git add network_manager
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --cached --quiet; then git commit -m "Catalog $GITHUB_REF_NAME"; git push origin HEAD:main; fi

@@ -1,0 +1,74 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "network-manager"
+dynamic = ["version"]
+description = "Inventario LAN, topologia e gestione DHCP su Windows e Home Assistant"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "Phos69" }]
+keywords = ["huawei", "dn8245x6", "technicolor", "agmy2020", "dhcp", "router", "network", "tim"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Win32 (MS Windows)",
+    "Intended Audience :: System Administrators",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Networking",
+]
+dependencies = [
+    "requests>=2.31",
+    "PySide6>=6.5",
+    "keyring>=24",
+]
+
+[project.optional-dependencies]
+web = [
+    "Flask>=3.1,<4",
+    "waitress>=3.0.2,<4",
+    "websocket-client>=1.8,<2",
+    "pysnmp>=7.1.16,<8",
+    "cryptography>=43",
+    "tzdata",
+]
+dev = [
+    "ruff>=0.4",
+    "pytest>=7",
+]
+
+[project.scripts]
+network-manager = "network_manager.gui:main"
+network-manager-cli = "network_manager.cli:main"
+network-manager-web = "network_manager.web.__main__:main"
+network-manager-devices = "network_manager.devices.manager:main"
+
+[project.urls]
+Homepage = "https://github.com/Phos69/NetworkManager"
+Documentation = "https://github.com/Phos69/NetworkManager/wiki"
+Issues = "https://github.com/Phos69/NetworkManager/issues"
+
+[tool.setuptools.dynamic]
+version = {attr = "network_manager.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+network_manager = ["assets/mdi/*.svg", "assets/mdi/README.md", "assets/mdi/LICENSE"]
+"network_manager.web" = ["static/*", "templates/*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501"]
