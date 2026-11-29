@@ -315,6 +315,20 @@ def test_browser_inventory_and_operations(tmp_path, ingress, hardware, monkeypat
             lamp = page.locator("#clients-table tbody tr").filter(has=page.get_by_role("button", name="lampada", exact=True))
             pw.expect(lamp.locator("img")).to_have_attribute("src", "mdi/monitor.svg?v=1")
             page.get_by_role("button", name="lampada", exact=True).click()
+            # Hold this save response until the user closes the editor.
+            page.evaluate("""() => {
+                const original = window.fetch;
+                const closed = new Promise(resolve =>
+                    document.querySelector("#client-editor").addEventListener("close", resolve, {once: true}));
+                window.fetch = async (...args) => {
+                    const response = await original(...args);
+                    if (response.url.endsWith("/api/clients")) {
+                        window.fetch = original;
+                        await closed;
+                    }
+                    return response;
+                };
+            }""")
             page.locator("#client-category").select_option("tv")
             page.get_by_role("button", name="Salva categoria", exact=True).click()
             pw.expect(page.locator("#client-category")).to_have_value("tv")

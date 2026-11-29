@@ -860,7 +860,16 @@ function inspectClient(d, field) {
   if (field) $(field)?.focus();
 }
 
+function refreshClientEditor(key) {
+  const dialog = $("client-editor");
+  if (!dialog.open || dialog.dataset.clientKey !== key) return;
+  const updated = state.devices.find((item) => item.key === key);
+  if (updated) openClient(updated);
+  else dialog.close();
+}
+
 function openClient(d) {
+  $("client-editor").dataset.clientKey = d.key;
   text($("client-editor-title"), d.label);
   const box = $("client-detail");
   const assignment = {ha: " · Home Assistant", manual: " · Assegnato manualmente"};
@@ -885,7 +894,7 @@ function openClient(d) {
     tagEditor.append(label, button("Salva tag", async () => {
       await api("client-label", {key: d.key, label: input.value});
       await update(true);
-      openClient(state.devices.find((item) => item.key === d.key));
+      refreshClientEditor(d.key);
     }));
     box.append(tagEditor);
   }
@@ -900,7 +909,7 @@ function openClient(d) {
   const saveCategory = button("Salva categoria", async () => {
     await api("clients", {keys: [d.key], category: category.value});
     await update(true);
-    openClient(state.devices.find((item) => item.key === d.key));
+    refreshClientEditor(d.key);
   });
   metadata.append(clientIconButton(d), categoryLabel, saveCategory);
   box.append(metadata);
@@ -925,9 +934,7 @@ function openClient(d) {
   connection.append(parentLabel, mediumLabel, button("Salva collegamento", async () => {
     await api("client-parent", {key: d.key, parent: parent.value, medium: medium.value});
     await update(true);
-    const updated = state.devices.find((item) => item.key === d.key);
-    if (updated) openClient(updated);
-    else $("client-editor").close();
+    refreshClientEditor(d.key);
   }));
   box.append(connection);
   if (d.observations.length) box.append(table(["Apparato", "Fonte", "IP", "Porta / SSID", "Quando"], d.observations.map((o) => [
@@ -953,7 +960,7 @@ function openClient(d) {
   box.append(label, button("Conferma associazione", async () => {
     await api("link", {key: d.key, target: association.value});
     await update(true);
-    openClient(state.devices.find((item) => item.key === d.key));
+    refreshClientEditor(d.key);
   }));
   const linked = state.ha.find((h) => h.id === d.ha_id);
   if (linked) {
@@ -1054,7 +1061,7 @@ async function saveClientIcon(icon) {
     const clientKey = iconClient;
     $("icon-picker").close();
     await update(true);
-    if ($("client-editor").open) openClient(state.devices.find((item) => item.key === clientKey));
+    refreshClientEditor(clientKey);
   } catch (error) {
     text($("icon-feedback"), error.message);
     $("icon-feedback").hidden = false;
