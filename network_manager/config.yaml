@@ -1,5 +1,5 @@
 name: Network Manager
-version: "0.4.0"
+version: "0.4.1"
 image: "ghcr.io/phos69/networkmanager"
 url: https://github.com/Phos69/NetworkManager
 slug: network_manager

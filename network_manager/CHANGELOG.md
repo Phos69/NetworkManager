@@ -1,3 +1,7 @@
+# 0.4.1
+
+- I client senza prenotazione DHCP già rilevati nelle tabelle MAC possono comparire come **Non più disponibile**. Dopo tre giorni di assenza confermata vengono rimossi dall’inventario. I client permanenti e quelli con collegamenti manuali sono preservati.
+
 # 0.4.0
 
 Prima distribuzione della webapp per Windows x64 e Home Assistant OS (amd64 e aarch64).
