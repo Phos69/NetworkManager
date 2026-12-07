@@ -200,7 +200,9 @@ class Presence:
             last = client_results.get(key, {})
             probe = current_ping(last, targets.get(key), freshness)
             client["ping"] = probe
-            if probe and not probe["stale"] and probe["outcome"] in {"online", "offline"}:
+            if client.get("unavailable_since"):
+                client["connectivity"] = "offline"
+            elif probe and not probe["stale"] and probe["outcome"] in {"online", "offline"}:
                 client["connectivity"] = probe["outcome"]
             else:
                 observed = any(o["capability"] == "fdb" and current(o) for o in client["observations"])

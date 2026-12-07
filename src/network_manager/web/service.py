@@ -20,6 +20,7 @@ from ..clients import RouterAddress
 from ..clients.registry import ROUTER_CLIENTS, make_client
 from ..icons import icon_path, normalize_icon_name
 from . import dhcp, dhcp_inventory, ha, lease_verification, scheduling, vlan
+from .client_lifecycle import ABSENCE
 from .collection import (
     SNMP_SECTIONS,
     Collection,
@@ -490,6 +491,7 @@ class Service(Inventory, Collection, Presence, Settings):
         registry = self.record_rows(db, "ha").get(instance)
         latest, valid = self.last_readings(db), self.last_readings(db, valid_only=True)
         devices, topology = self.clients_view(db, all_profiles, latest, valid, registry, instance)
+        self.client_absences(db, devices, all_profiles, latest, valid)
         schedule = self.schedule_settings(db)
         self.include_pings(db, devices, all_profiles.values(), schedule["ping_interval_seconds"])
         wifi_observations = {}
@@ -969,6 +971,7 @@ class Service(Inventory, Collection, Presence, Settings):
                 )
             self.put_record(db, "ha", instance, registry)
             self.reconcile_ha(db, instance, registry)
+            self.update_client_absences(db, stamp)
             if address := getattr(registry, "server_ip", ""):
                 self.sync_ha_server(db, instance, address)
             self.put_record(
@@ -1012,6 +1015,7 @@ class Service(Inventory, Collection, Presence, Settings):
                 if parent not in self.apparatus(db):
                     raise ValueError("Apparato di rete sconosciuto.")
                 self.put_record(db, "client-parent", key, {"apparatus": parent, "medium": medium or None})
+                db.execute("DELETE FROM records WHERE kind=? AND id=?", (ABSENCE, key))
             else:
                 db.execute("DELETE FROM records WHERE kind='client-parent' AND id=?", (key,))
         return {"message": "Collegamento del client salvato."}
@@ -1048,18 +1052,22 @@ class Service(Inventory, Collection, Presence, Settings):
             macs = {row[0] for row in db.execute("SELECT mac FROM interfaces WHERE client=?", (key,))}
             if any(not client["can_forget"] for client in clients) or macs - {c["mac"] for c in clients}:
                 raise ValueError("Il client ha ancora riferimenti di rete, prenotazioni o associazioni attive.")
-            for mac in macs:
-                db.execute("DELETE FROM observation_heads WHERE mac=?", (mac,))
-                db.execute("DELETE FROM observations WHERE mac=?", (mac,))
-                db.execute("DELETE FROM records WHERE kind='client-label' AND id=?", (mac,))
-            db.execute("DELETE FROM interfaces WHERE client=?", (key,))
-            db.execute("DELETE FROM ha_associations WHERE client=?", (key,))
-            db.execute(
-                "DELETE FROM records WHERE id=? AND kind IN ('client-icon','client-parent','client-ping')",
-                (key,),
-            )
-            db.execute("DELETE FROM clients WHERE id=?", (key,))
+            self.delete_client(db, key, macs)
         return {"message": "Client eliminato dall’inventario."}
+
+    @staticmethod
+    def delete_client(db, key, macs):
+        for mac in macs:
+            db.execute("DELETE FROM observation_heads WHERE mac=?", (mac,))
+            db.execute("DELETE FROM observations WHERE mac=?", (mac,))
+            db.execute("DELETE FROM records WHERE kind='client-label' AND id=?", (mac,))
+        db.execute("DELETE FROM interfaces WHERE client=?", (key,))
+        db.execute("DELETE FROM ha_associations WHERE client=?", (key,))
+        db.execute(
+            "DELETE FROM records WHERE id=? AND kind IN ('client-icon','client-parent','client-ping',?)",
+            (key, ABSENCE),
+        )
+        db.execute("DELETE FROM clients WHERE id=?", (key,))
 
     def update_clients(self, data):
         keys = data["keys"]

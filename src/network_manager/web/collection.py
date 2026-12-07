@@ -9,6 +9,7 @@ from requests import exceptions as request_errors
 from ..clients import CredentialsRejected, LoginError, SessionError
 from ..clients.registry import ROUTER_CLIENTS
 from . import dhcp, lease_verification
+from .client_lifecycle import ClientLifecycle
 from .inventory import CLIENT_READINGS, CONFIG_SECTIONS, NETGEAR, TPLINK, encode, network_mac, now
 
 
@@ -133,7 +134,7 @@ def router_clients(client, vendor):
     return None, lease_observations(client.get_leases(), vendor)
 
 
-class Collection:
+class Collection(ClientLifecycle):
     def capabilities(self, profile, secret, *, full=True):
         vendor = profile["vendor"]
         router = []
@@ -269,6 +270,8 @@ class Collection:
             self.put_record(db, "collection-times", key, times)
             for capability, (outcome, payload, observations, reason, stamp) in results.items():
                 source = "snmp" if capability in SNMP_SECTIONS else p["vendor"]
+                if outcome == "ok" and capability in {"fdb", "leases", "reservations"}:
+                    observations = self.filter_expired_leases(db, key, capability, observations)
                 self.record_reading(
                     db, key, source, capability, outcome, payload, observations, reason, stamp
                 )
@@ -333,4 +336,6 @@ class Collection:
                 host,
                 dict(error="error" in outcomes, unreachable="ok" not in outcomes, time=now()),
             )
+            if results.keys() & {"fdb", "leases", "reservations"}:
+                self.update_client_absences(db, times["clients"])
         return outcomes

@@ -3,6 +3,7 @@
 const presenceNames = {
   online_ping: "Online · risponde al ping", offline_ping: "Offline al ping · nessuna risposta",
   confirmed: "Presenza confermata", observed: "Osservato", unknown: "Sconosciuto", offline: "Importato · mai visto",
+  unavailable: "Non più disponibile",
 };
 const connectivityNames = {online: "Online", offline: "Offline", unseen: "Mai visto"};
 const capabilityNames = {
@@ -38,6 +39,7 @@ const activeJob = (p) => ["queued", "running"].includes(p?.job?.phase);
 const visibleChecks = (p) => p.checks.filter((c) => Object.hasOwn(capabilityNames, c.capability));
 
 function clientPresence(client) {
+  if (client.unavailable_since) return "unavailable";
   if (client.ping && !client.ping.stale && client.ping.outcome !== "error")
     return `${client.ping.outcome}_ping`;
   return client.presence;
@@ -646,6 +648,10 @@ function drawProfiles() {
 }
 
 function renderInventory() {
+  if (selectedClients.size) {
+    const keys = new Set(state.devices.map((d) => d.key));
+    for (const key of selectedClients) if (!keys.has(key)) selectedClients.delete(key);
+  }
   if (selectedNode === "local" && state.local.profile_id) selectedNode = state.local.profile_id;
   if (!profileById(selectedNode) && !["local", "unassigned"].includes(selectedNode)) selectedNode = "";
   $("runtime").replaceChildren(el("span", "●"), el("span", runtimeLabel()));
@@ -784,6 +790,7 @@ function clientTable(clients, selectable, sorting, redraw) {
     textBlock.append(select);
     if (d.dhcp_reserved) textBlock.append(el("small", "IP riservato DHCP"));
     else if (d.permanent) textBlock.append(el("small", "Permanente"));
+    if (d.unavailable_since) textBlock.append(el("small", presenceNames.unavailable));
     name.append(clientIconButton(d), textBlock);
     const network = el("div");
     if (d.connection) {
@@ -876,6 +883,7 @@ function openClient(d) {
   const locality = d.connection ? `Collegato a ${profileById(d.attachment)?.label} · ${connectionLabel(d.connection)}${assignment[d.connection_source] || ""}` : "Apparato padre da individuare";
   box.replaceChildren(el("p", `${d.mac ? d.mac + " · " : ""}${connectivityNames[d.connectivity]}${d.source === "ha" ? " · Importato da Home Assistant" : ""}`),
     el("p", locality));
+  if (d.unavailable_since) box.append(el("p", `${presenceNames.unavailable} dal ${dateLabel(d.unavailable_since)}`));
   if (d.label !== d.name) box.append(el("p", `Nome rilevato · ${d.name}`));
   if (d.ha_wifi) {
     box.append(el("p", ["Wi-Fi rilevato da Home Assistant", d.ha_wifi.ssid, d.ha_wifi.bssid].filter(Boolean).join(" · ")));

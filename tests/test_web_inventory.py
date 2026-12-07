@@ -10,7 +10,7 @@ from test_web import Router, Switch
 
 from network_manager.clients import CredentialsRejected, LoginError
 from network_manager.models import DhcpLease, LanGateway, StaticReservation
-from network_manager.web import ha, presence, service
+from network_manager.web import ha, inventory, presence, service
 from network_manager.web.inventory import now
 from network_manager.web.server import create_app
 
@@ -570,6 +570,85 @@ def test_remove_inventory_only_client_rechecks_references(tmp_path, hardware, mo
     post("refresh", host=GATEWAY["host"])
     client = next(d for d in state()["devices"] if d["mac"] == old_mac)
     assert client["label"] == "Dispositivo tornato" and not client["can_forget"]
+
+
+def test_unavailable_switch_client_expires_after_three_days(tmp_path, hardware, monkeypatch):
+    router, _, switch = hardware
+    mac = router.leases[0].mac.lower()
+    reserved = "aa:bb:cc:dd:ee:22"
+    saved = "aa:bb:cc:dd:ee:33"
+    another_switch = dict(SWITCH, host="192.168.1.4", label="Switch piano")
+    router.rules = [StaticReservation("fixture", "192.168.1.22", reserved, enable=False)]
+    clock = datetime.now(timezone.utc).replace(microsecond=0)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return clock.astimezone(tz)
+
+    monkeypatch.setattr(inventory, "datetime", Clock)
+    app = create_app(tmp_path)
+    state, post = api(app)
+
+    def clients():
+        return {client["mac"]: client for client in state()["devices"]}
+
+    def refresh(profile, status=200):
+        post("refresh", status=status, host=profile["host"])
+
+    gateway = post("profile", **GATEWAY)["id"]
+    collected(state, gateway)
+    switch.tables.learned = {key: 4 for key in (mac, reserved, saved)}
+    first = post("profile", **SWITCH, parent=gateway)["id"]
+    collected(state, first)
+    post("clients", keys=[saved])
+    switch.tables.learned = {}
+    second = post("profile", **another_switch, parent=gateway)["id"]
+    collected(state, second)
+
+    clock += timedelta(minutes=5)
+    refresh(SWITCH)
+    assert clients()[mac]["unavailable_since"] == clock.isoformat()
+    assert "unavailable_since" not in clients()[reserved]
+    assert "unavailable_since" not in clients()[saved]
+
+    switch.tables.learned = {mac: 3}
+    refresh(another_switch)
+    assert "unavailable_since" not in clients()[mac]
+
+    clock += timedelta(minutes=5)
+    switch.tables.learned = {}
+    refresh(another_switch)
+    refresh(SWITCH)
+    assert clients()[mac]["unavailable_since"] == clock.isoformat()
+
+    clock += timedelta(days=3) - timedelta(seconds=1)
+    refresh(GATEWAY)
+    refresh(SWITCH)
+    refresh(another_switch)
+    assert mac in clients()
+
+    clock += timedelta(seconds=1)
+    refresh(SWITCH)
+    assert mac in clients()
+    read_inventory = switch.read_inventory
+    monkeypatch.setattr(switch, "read_inventory", lambda report: report("fdb", None, ValueError()))
+    refresh(another_switch, status=409)
+    assert mac in clients()
+
+    # The pending absence survives a restart and an unsuccessful switch read.
+    restarted, _ = api(create_app(tmp_path))
+    assert next(client for client in restarted()["devices"] if client["mac"] == mac)["unavailable_since"]
+    monkeypatch.setattr(switch, "read_inventory", read_inventory)
+    refresh(another_switch)
+    assert mac not in clients()
+    assert {reserved, saved} <= clients().keys()
+    refresh(GATEWAY)
+    assert mac not in clients()
+
+    switch.tables.learned = {mac: 4}
+    refresh(SWITCH)
+    assert "unavailable_since" not in clients()[mac]
 
 
 def test_smartphone_category_and_name_ignore_switch_placeholder(tmp_path, hardware):

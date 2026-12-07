@@ -579,6 +579,19 @@ class Inventory:
             return f"{name} di {owner}"
         return name
 
+    @staticmethod
+    def client_reservations(all_profiles, valid):
+        reservation_macs, reserved_macs = set(), set()
+        for (device, capability), reading in valid.items():
+            if capability != "reservations" or all_profiles.get(device, {}).get("retired_at"):
+                continue
+            for rule in json.loads(reading["payload"]) or []:
+                if mac := network_mac(rule.get("mac")):
+                    reservation_macs.add(mac)
+                    if rule.get("enable", True):
+                        reserved_macs.add(mac)
+        return reservation_macs, reserved_macs
+
     def clients_view(self, db, all_profiles, latest, valid, registry, instance):
         profiles = {key: p for key, p in all_profiles.items() if not p["retired_at"]}
         discovery = self.ha_candidates(registry, discovery=True) if registry is not None else None
@@ -593,15 +606,7 @@ class Inventory:
         custom_icons = self.record_rows(db, "client-icon")
         custom_labels = self.record_rows(db, "client-label")
         manual_parents = self.record_rows(db, "client-parent")
-        reservation_macs, reserved_macs = set(), set()
-        for (device, capability), reading in valid.items():
-            if capability != "reservations" or all_profiles.get(device, {}).get("retired_at"):
-                continue
-            for rule in json.loads(reading["payload"]) or []:
-                if mac := network_mac(rule.get("mac")):
-                    reservation_macs.add(mac)
-                    if rule.get("enable", True):
-                        reserved_macs.add(mac)
+        reservation_macs, reserved_macs = self.client_reservations(all_profiles, valid)
         for r in db.execute(
             "SELECT c.*, i.mac FROM clients c LEFT JOIN interfaces i ON i.client=c.id"
         ):
