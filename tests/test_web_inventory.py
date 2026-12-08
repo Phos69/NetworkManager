@@ -102,7 +102,7 @@ def test_client_icons_and_dhcp_reservations_survive_reload(tmp_path, hardware):
     device = post("profile", **GATEWAY)["id"]
     data = collected(state, device)
     client = data["devices"][0]
-    assert client["dhcp_reserved"] is True
+    assert client["dhcp_reserved"] is True and client["permanent"] is True
     assert client["icon"] is None and client["effective_icon"] == data["category_icons"][""]
     post("clients", keys=[client["key"]], category="tv")
     assert state()["devices"][0]["effective_icon"] == "mdi:television"
@@ -119,6 +119,7 @@ def test_client_icons_and_dhcp_reservations_survive_reload(tmp_path, hardware):
     router.rules[0].enable = False
     post("refresh", host=GATEWAY["host"])
     assert state()["devices"][0]["dhcp_reserved"] is False
+    assert state()["devices"][0]["permanent"] is False
     router.rules = []
     post("refresh", host=GATEWAY["host"])
     assert state()["devices"][0]["dhcp_reserved"] is False
@@ -213,7 +214,7 @@ def test_topology_partial_read_snapshots_and_restart(tmp_path, hardware, monkeyp
     assert result["snapshots"][GATEWAY["host"]]["pool"]["lease_time"] == 717
     profile = next(p for p in result["profiles"] if p["id"] == gateway)
     assert next(c for c in profile["checks"] if c["capability"] == "leases")["stale"]
-    assert next(d for d in result["devices"] if d["key"] == lamp["key"])["permanent"]
+    assert not next(d for d in result["devices"] if d["key"] == lamp["key"])["permanent"]
     snapshot = post("snapshot-export", id=gateway, version=2)
     assert snapshot["payload"]["sections"]["dhcp"]["lease_time"] == 717
     assert "session-only" not in str(snapshot) and "private-secret" not in str(result)
@@ -234,7 +235,7 @@ def test_topology_partial_read_snapshots_and_restart(tmp_path, hardware, monkeyp
     assert next(p for p in result["profiles"] if p["id"] == extender_id)["parent"] == gateway
     assert any(h["device"] == switch_id for h in result["history"])
     lamp = next(d for d in result["devices"] if d["key"] == lamp["key"])
-    assert lamp["permanent"] and lamp["category"] == "smart"
+    assert not lamp["permanent"] and lamp["category"] == "smart"
     assert any(o["retired"] for o in lamp["observations"])
     assert switch.tables.pvid == {1: 1, 2: 1}
 
@@ -466,11 +467,13 @@ def test_media_labels_use_integration_addresses_and_keep_manual_choices(tmp_path
     post("sync-ha")
     clients = {d["mac"]: d for d in state()["devices"]}
     assert clients[speaker]["ha_source"] == "integration_ip" and clients[speaker]["label"] == "Nest Audio"
+    assert clients[speaker]["permanent"]
     assert clients[sky]["label"] == "Sky Q"
     assert clients[bravia]["label"] == "TV Bravia"
     assert not clients[ambiguous]["ha_id"]
     post("link", key=speaker, target="")
-    assert not next(d for d in state()["devices"] if d["mac"] == speaker)["ha_id"]
+    speaker_client = next(d for d in state()["devices"] if d["mac"] == speaker)
+    assert not speaker_client["ha_id"] and not speaker_client["permanent"]
 
 
 def test_music_assistant_only_matches_network_clients_and_old_imports_are_hidden(
@@ -601,7 +604,12 @@ def test_unavailable_switch_client_expires_after_three_days(tmp_path, hardware, 
     switch.tables.learned = {key: 4 for key in (mac, reserved, saved)}
     first = post("profile", **SWITCH, parent=gateway)["id"]
     collected(state, first)
-    post("clients", keys=[saved])
+    post("clients", keys=[saved], category="mobile", icon="mdi:cellphone")
+    post("client-label", key=saved, label="Telefono ospite")
+    with app.extensions["network_service"].connect(write=True) as db:
+        db.execute("UPDATE clients SET permanent=1 WHERE id=?", (saved,))
+    assert not clients()[saved]["permanent"]
+    assert clients()[saved]["category"] == "mobile" and clients()[saved]["label"] == "Telefono ospite"
     switch.tables.learned = {}
     second = post("profile", **another_switch, parent=gateway)["id"]
     collected(state, second)
@@ -610,7 +618,7 @@ def test_unavailable_switch_client_expires_after_three_days(tmp_path, hardware, 
     refresh(SWITCH)
     assert clients()[mac]["unavailable_since"] == clock.isoformat()
     assert "unavailable_since" not in clients()[reserved]
-    assert "unavailable_since" not in clients()[saved]
+    assert clients()[saved]["unavailable_since"] == clock.isoformat()
 
     switch.tables.learned = {mac: 3}
     refresh(another_switch)
@@ -642,7 +650,7 @@ def test_unavailable_switch_client_expires_after_three_days(tmp_path, hardware, 
     monkeypatch.setattr(switch, "read_inventory", read_inventory)
     refresh(another_switch)
     assert mac not in clients()
-    assert {reserved, saved} <= clients().keys()
+    assert reserved in clients() and saved not in clients()
     refresh(GATEWAY)
     assert mac not in clients()
 
@@ -715,6 +723,7 @@ def test_mobile_tags_per_mac_wifi_roaming_and_manual_match(tmp_path, hardware, m
     clients = {d["mac"]: d for d in state()["devices"]}
     assert clients[first_mac]["ha_id"] == "phone"
     assert clients[first_mac]["ha_source"] == "wifi_ip"
+    assert clients[first_mac]["permanent"]
     assert clients[first_mac]["label"] == "Pixel di Ada"
     assert not clients[second_mac]["ha_id"]
     post("link", key=second_mac, target="iphone")
@@ -773,7 +782,7 @@ def test_ha_matching_ambiguity_bridge_and_manual_choice(tmp_path, hardware, monk
     offline_mac = "aa:bb:cc:dd:ee:20"
     assert offline_mac not in devices
     ambiguous = devices["aa:bb:cc:dd:ee:30"]
-    assert ambiguous["ha_candidates"] == ["a", "b"] and not ambiguous["ha_id"]
+    assert ambiguous["ha_candidates"] == ["a", "b"] and not ambiguous["ha_id"] and not ambiguous["permanent"]
     post("link", key=ambiguous["key"], target="a")
     post("link", key=offline_mac, target="sensor")
     restarted, post = api(create_app(tmp_path))

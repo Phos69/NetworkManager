@@ -84,7 +84,7 @@ def correlate_extender_clients(devices, profiles, extender_driver, window, manag
                 remaining.append(dict(observation, ips=unresolved))
         if corrected:
             client["observations"] = remaining
-            if not remaining and not (client["permanent"] or client["ha_id"] or client["manual_parent"]):
+            if not remaining and not (client["dhcp_reserved"] or client["ha_id"] or client["manual_parent"]):
                 hidden.add(mac)
 
     for mac, observation in assignments:

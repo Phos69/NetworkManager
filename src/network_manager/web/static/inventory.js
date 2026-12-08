@@ -661,7 +661,7 @@ function renderInventory() {
   options($("filter-presence"), Object.entries(presenceNames), "Tutti gli stati");
   const categories = Object.entries(state.categories).map(([value, label]) => [value || "unclassified", label]);
   options($("filter-category"), categories, "Tutte le categorie");
-  options($("bulk-category"), categories, "Mantieni categoria");
+  options($("bulk-category"), categories, "Scegli categoria");
   drawGraph();
   drawInspector();
   drawClients();
@@ -857,6 +857,7 @@ function drawCategoryClients() {
 function updateSelection() {
   const count = selectedClients.size;
   $("selection-tools").hidden = !count;
+  $("save-clients").disabled = !count || !$("bulk-category").value;
   text($("selected-count"), `${count} selezionati`);
 }
 
@@ -1402,9 +1403,10 @@ $("sync").onclick = () => task(async () => {
     await update(true);
   }
 });
+$("bulk-category").onchange = updateSelection;
 $("save-clients").onclick = () => task(async () => {
   const value = $("bulk-category").value;
-  const result = await api("clients", {keys: [...selectedClients], ...(value ? {category: value === "unclassified" ? "" : value} : {})});
+  const result = await api("clients", {keys: [...selectedClients], category: value === "unclassified" ? "" : value});
   selectedClients.clear();
   await update(true);
   notice(result.message);

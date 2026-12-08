@@ -996,7 +996,7 @@ class Service(Inventory, Collection, Presence, Settings):
                 raise ValueError("Dispositivo Home Assistant sconosciuto.")
             if not db.execute("SELECT 1 FROM clients WHERE id=?", (key,)).fetchone():
                 raise ValueError("Client sconosciuto.")
-            db.execute("UPDATE clients SET permanent=1, changed_at=? WHERE id=?", (now(), key))
+            db.execute("UPDATE clients SET changed_at=? WHERE id=?", (now(), key))
             db.execute(
                 "INSERT OR REPLACE INTO ha_associations VALUES (?,?,?,'user',?)",
                 (instance, key, target, now()),
@@ -1034,7 +1034,7 @@ class Service(Inventory, Collection, Presence, Settings):
             if label:
                 self.put_record(db, "client-label", row["mac"], {"label": label})
                 db.execute(
-                    "UPDATE clients SET permanent=1, changed_at=? WHERE id=?",
+                    "UPDATE clients SET changed_at=? WHERE id=?",
                     (now(), data["key"]),
                 )
             else:
@@ -1086,7 +1086,7 @@ class Service(Inventory, Collection, Presence, Settings):
         with self.connect(write=True) as db:
             for key in set(keys):
                 changed = db.execute(
-                    "UPDATE clients SET permanent=1, category=coalesce(?,category), changed_at=? WHERE id=?",
+                    "UPDATE clients SET category=coalesce(?,category), changed_at=? WHERE id=?",
                     (category, now(), key),
                 )
                 if not changed.rowcount:
@@ -1096,7 +1096,7 @@ class Service(Inventory, Collection, Presence, Settings):
                         self.put_record(db, "client-icon", key, {"icon": icon})
                     else:
                         db.execute("DELETE FROM records WHERE kind='client-icon' AND id=?", (key,))
-        return {"message": "Client salvati nell’inventario permanente."}
+        return {"message": "Modifiche ai client salvate."}
 
     def dispatch(self, action, data):
         if action not in OPERATION_LABELS:

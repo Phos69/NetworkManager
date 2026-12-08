@@ -272,9 +272,10 @@ class Inventory:
 
     @staticmethod
     def ensure_client(db, mac, source):
+        # The legacy SQLite column is retained for compatibility. Permanence comes from associations.
         db.execute(
-            "INSERT OR IGNORE INTO clients (id,permanent,source,created_at) VALUES (?,?,?,?)",
-            (mac, int(source == "ha"), source, now()),
+            "INSERT OR IGNORE INTO clients (id,permanent,source,created_at) VALUES (?,0,?,?)",
+            (mac, source, now()),
         )
         db.execute("INSERT OR IGNORE INTO interfaces VALUES (?,?)", (mac, mac))
 
@@ -380,10 +381,9 @@ class Inventory:
             key = mac or raw_mac
             if mac:
                 self.ensure_client(db, mac, "legacy")
-                db.execute("UPDATE clients SET permanent=1 WHERE id=?", (key,))
             else:
                 db.execute(
-                    "INSERT OR IGNORE INTO clients (id,permanent,source,created_at) VALUES (?,1,'legacy',?)",
+                    "INSERT OR IGNORE INTO clients (id,permanent,source,created_at) VALUES (?,0,'legacy',?)",
                     (key, now()),
                 )
             db.execute(
@@ -628,7 +628,6 @@ class Inventory:
                 icon=custom_icons.get(r["id"], {}).get("icon"),
                 custom_label=custom_labels.get(mac, {}).get("label"),
                 dhcp_reserved=network_mac(mac) in reserved_macs if mac else False,
-                permanent=bool(r["permanent"]),
                 source=r["source"],
                 manual_parent=parent,
                 manual_medium=manual_link.get("medium") if parent else None,
@@ -743,10 +742,14 @@ class Inventory:
         for mac, client in devices.items():
             observations = client["observations"]
             manual = client["manual_parent"]
+            ha_id = client["ha_id"]
+            client["permanent"] = client["dhcp_reserved"] or bool(
+                ha_id and (discovery is None or ha_id in ha_devices)
+            )
             if not (client["permanent"] or manual) and observations and all(o["retired"] for o in observations):
                 continue
             names = [name for o in observations if (name := self.observed_client_name(o, client["mac"]))]
-            ha_device = ha_devices.get(client["ha_id"], {})
+            ha_device = ha_devices.get(ha_id, {})
             client["name"] = ha_device.get("name") or (names[0] if names else client["name"])
             client["label"] = client["custom_label"] or self.client_label(client["name"], ha_device.get("owner"))
             client["ips"] = list(dict.fromkeys(ip for o in observations for ip in o.get("ips", [])))
